@@ -1,3 +1,10 @@
+# Builds and pushes an image to ECR.
+#
+# Auth is GitHub OIDC only: the job assumes the AWS_OIDC_ROLE_ARN secret. The
+# calling job must grant `id-token: write` and run in a GitHub environment,
+# since the role's trust policy pins the environment. The static-key path was
+# removed once FOM-135 deleted the keys it used.
+
 on:
   workflow_call:
     inputs:
@@ -30,13 +37,12 @@ on:
         default: |
           docker: 'dockerfile'
 
-      # Assume AWS_OIDC_ROLE_ARN with a GitHub OIDC token instead of static
-      # keys. The calling job has to grant id-token: write, so this stays off
-      # until a caller opts in.
+      # Deprecated and ignored. Auth is always OIDC now. Kept only so callers
+      # that still pass `use-oidc: true` don't fail on an unknown input.
       use-oidc:
         required: false
         type: boolean
-        default: false
+        default: true
             
 
 jobs:
@@ -79,22 +85,12 @@ jobs:
       env:
         DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
           
-    - name: Configure AWS Credentials (OIDC)
-      if: ${{ inputs.use-oidc == true }}
+    # The calling job has to grant id-token: write.
+    - name: Configure AWS Credentials
       uses: aws-actions/configure-aws-credentials@v4
       with:
         role-to-assume: ${{ secrets.AWS_OIDC_ROLE_ARN }}
         aws-region: ${{ secrets.AWS_DEFAULT_REGION }}
-        role-duration-seconds: 1200
-
-    - name: Configure AWS Credentials
-      if: ${{ inputs.use-oidc == false }}
-      uses: aws-actions/configure-aws-credentials@v4
-      with:
-        aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-        aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-        role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/${{ secrets.AWS_DEPLOYER_ROLE }}
-        aws-region: ${{secrets.AWS_DEFAULT_REGION}}
         role-duration-seconds: 1200
             
     - name: Login to Amazon ECR
