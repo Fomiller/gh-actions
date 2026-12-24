@@ -1,3 +1,10 @@
+# Runs terragrunt plan, apply or destroy across infra-dir.
+#
+# Auth is GitHub OIDC only: the job assumes the AWS_OIDC_ROLE_ARN secret. The
+# calling job must grant `id-token: write` and set `environment`, since the
+# role's trust policy pins the environment. The static-key path was removed
+# once FOM-135 deleted the keys it used.
+
 on:
   workflow_call:
     inputs:
@@ -58,20 +65,12 @@ on:
         type: boolean
         default: false
 
-      # Set when the role being assumed doesn't allow sts:TagSession — the
-      # action tags the session by default and the assume then fails.
-      role-skip-session-tagging:
-        required: false
-        type: boolean
-        default: false
-
-      # Assume AWS_OIDC_ROLE_ARN with a GitHub OIDC token instead of static
-      # keys. The calling job has to grant id-token: write, so this stays off
-      # until a caller opts in.
+      # Deprecated and ignored. Auth is always OIDC now. Kept only so callers
+      # that still pass `use-oidc: true` don't fail on an unknown input.
       use-oidc:
         required: false
         type: boolean
-        default: false
+        default: true
 
       tailscale-tags:
         required: false
@@ -79,9 +78,8 @@ on:
         default: tag:ci
 
 
-    # All optional: callers pass `secrets: inherit`, and which of these are
-    # actually needed depends on use-oidc. Declaring them is what lets
-    # actionlint check the `secrets.` references below.
+    # All optional: callers pass `secrets: inherit`. Declaring them is what
+    # lets actionlint check the `secrets.` references below.
     secrets:
       gmail_pass:
         required: false
@@ -90,14 +88,6 @@ on:
       AWS_DEFAULT_REGION:
         required: false
       AWS_OIDC_ROLE_ARN:
-        required: false
-      AWS_ACCESS_KEY_ID:
-        required: false
-      AWS_SECRET_ACCESS_KEY:
-        required: false
-      AWS_ACCOUNT_ID:
-        required: false
-      AWS_DEPLOYER_ROLE:
         required: false
 
 jobs:
@@ -151,24 +141,13 @@ jobs:
         tags: ${{ inputs.tailscale-tags }}
         args: --accept-routes
 
-    - name: Configure AWS Credentials (OIDC)
-      if: ${{ inputs.use-oidc == true }}
+    # The calling job has to grant id-token: write.
+    - name: Configure AWS Credentials
       uses: aws-actions/configure-aws-credentials@v4
       with:
         role-to-assume: ${{ secrets.AWS_OIDC_ROLE_ARN }}
         aws-region: ${{ secrets.AWS_DEFAULT_REGION }}
         role-duration-seconds: 1200
-
-    - name: Configure AWS Credentials
-      if: ${{ inputs.use-oidc == false }}
-      uses: aws-actions/configure-aws-credentials@v4
-      with:
-        aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-        aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-        role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/${{ secrets.AWS_DEPLOYER_ROLE }}
-        aws-region: ${{ secrets.AWS_DEFAULT_REGION }}
-        role-duration-seconds: 1200
-        role-skip-session-tagging: ${{ inputs.role-skip-session-tagging }}
 
     - name: Install Terraform ${{ inputs.tf-version }}
       uses: hashicorp/setup-Terraform@v2
